@@ -143,3 +143,41 @@ Documentation-only changes may proceed. Production, credentials, customer/employ
 | Date | Result |
 |---|---|
 | 2026-12-15 | Inspected the backend bootstrap, Socket.IO event handlers, selected route declarations, auth middleware, package manifest and environment example. Four findings recorded. No code changes or tests performed. |
+
+
+## Evidence refresh — 2026-12-15 04:24 IST
+
+This refresh corrects earlier path assumptions: the backend source tree is under `Backend/` (capital B), not `backend/`. Previous references to `backend/app/main.py`, `backend/app/socket.py`, `backend/app/routes/chat.py`, `backend/app/routes/ride.py`, and `backend/app/middleware/auth.py` are not valid paths in the current default-branch tree and must not be used as evidence. The repository root and `Backend/` directory listings were retrieved directly.
+
+### Revalidated source evidence
+
+- `Backend/socket.js`: Socket.IO server config uses `origin: "*"`; connection handler accepts unauthenticated connections; `join` trusts caller-supplied `userId` and `userType`; `update-location-captain` trusts caller-supplied `userId`; `join-room` joins arbitrary room IDs; `message` accepts caller-supplied `rideId`, `msg`, `userType`, and `time`, then broadcasts and attempts persistence without visible authentication or ride-membership checks.
+- `Backend/server.js`: Express middleware calls `app.use(cors())` with default permissive behavior; public `/reload` handler is registered without visible authorization; route modules are mounted, but their route definitions require separate inspection.
+- `Backend/package.json`: test script deliberately exits with “no test specified”; no automated test suite is declared by this manifest.
+- `Backend/.env.example`: documents JWT, MongoDB, Google Maps and mail credentials; this is a template and not evidence of an exposed live secret.
+- `README.md`: describes role-based access, route protection, chat restricted to assigned rider/captain, and other security-sensitive features. Those claims are not established by the inspected socket implementation and require reconciliation.
+
+### Finding status and correction
+
+| ID | Severity | Confidence | Status | Evidence / impact |
+|---|---|---|---|---|
+| JRIDE-SEC-001 | Critical | High | OPEN | `Backend/socket.js`: unauthenticated socket identity, arbitrary room joins and message/location operations. Potential impersonation, ride-data disclosure/tampering and location manipulation. CWE-306, CWE-862, CWE-639 (validate precise mappings during remediation). |
+| JRIDE-SEC-002 | NOT ASSESSED | Low | NOT ASSESSED | Earlier claim that chat/cancellation HTTP routes lacked middleware was based on incorrect paths. Actual `Backend/routes/*.routes.js` and controller files must be inspected before asserting this issue. |
+| JRIDE-SEC-003 | High | High | OPEN | `Backend/server.js` uses default `cors()`; `Backend/socket.js` explicitly allows `origin: "*"`. Cross-origin access policy is not constrained. Validate credentialed browser behavior and production exposure. CWE-942. |
+| JRIDE-SEC-004 | NOT ASSESSED | Low | NOT ASSESSED | Earlier claim about JWT middleware leaking exception objects is not supported by the corrected source paths retrieved in this cycle. Reassess actual middleware before retaining as a confirmed finding. |
+| JRIDE-SEC-005 | High | High | OPEN | `Backend/server.js`: unauthenticated `GET /reload` handler is registered. Operational impact depends on deployment/reload semantics; currently it returns a response only in inspected code. Determine whether this endpoint is intended and remove or protect it if unnecessary. |
+
+### Remediation and verification requirements
+
+1. Authenticate Socket.IO handshakes using the same validated identity/session/JWT policy as HTTP; derive identity and role from verified claims, never event payloads. Reject expired, revoked and malformed credentials.
+2. Authorize each event against server-side user/captain records and the specific ride relationship. Restrict room joins to participants of that ride; authorize sender identity and message payload. Validate message length/type, location ranges, event rate and schema.
+3. Apply explicit production origin allowlists to Express and Socket.IO; test preflight, credentialed requests and hostile origins. Do not use wildcard origins with credentials.
+4. Inspect actual route/controller/middleware files and add HTTP object-level authorization tests before deciding whether a route-level finding exists.
+5. Remove or protect `/reload`; test that anonymous and ordinary authenticated users cannot invoke operational controls.
+6. Replace placeholder test script with automated unit/integration tests. Include negative tests for spoofed user IDs, cross-ride room joins, unauthorized messages, location updates, malformed payloads, CORS and reload access.
+
+Acceptance evidence: CI test output, source review of actual routes/controllers, explicit production origin config, authorization matrix, and negative Socket.IO integration tests. Until then these findings remain OPEN or NOT ASSESSED; no fix is claimed.
+
+### Review limitations
+
+The actual route/controller/middleware file names were not yet enumerated in this refresh; no tests, build, dependency scan, secret scan, runtime test or production configuration review was performed. The package manifest and lockfile were identified, but dependency vulnerability status was not assessed. No credential values were exposed or changed.

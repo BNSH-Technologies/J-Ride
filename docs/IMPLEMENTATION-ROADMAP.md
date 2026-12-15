@@ -181,3 +181,86 @@ Acceptance evidence: CI test output, source review of actual routes/controllers,
 ### Review limitations
 
 The actual route/controller/middleware file names were not yet enumerated in this refresh; no tests, build, dependency scan, secret scan, runtime test or production configuration review was performed. The package manifest and lockfile were identified, but dependency vulnerability status was not assessed. No credential values were exposed or changed.
+
+
+## Fresh source revalidation — 2026-12-15 22:24 IST
+
+### Repository inventory and evidence scope
+
+The connected-account repository inventory returned 55 repositories: 43 public, 12 private, 0 archived and 0 zero-size; code-search indexing was unavailable for all 55. This is an inventory result, not a claim of portfolio-wide source coverage.
+
+The J-Ride recursive `main` tree was retrieved without truncation. Targeted files fetched in this pass:
+
+- `README.md`
+- `Backend/server.js`, `Backend/socket.js`
+- `Backend/middlewares/auth.middleware.js`
+- `Backend/routes/ride.routes.js`, `user.routes.js`, `captain.routes.js`
+- `Backend/controllers/ride.controller.js`, `user.controller.js`, `captain.controller.js`
+- `Backend/package.json`, `Backend/.env.example`
+- Existing canonical roadmap
+
+The previous review limitation about not having enumerated route/controller paths is now resolved for the above files. Frontend source, other backend controllers/routes, deployment configuration, CI workflow contents, full lockfile audit, runtime behavior and production deployment were not fully assessed.
+
+### Reconciled finding status
+
+The prior evidence-refresh section marked JRIDE-SEC-002 and JRIDE-SEC-004 NOT ASSESSED because earlier path assumptions were wrong. The corrected paths have now been retrieved and both issues are confirmed; restore their status to OPEN.
+
+#### JRIDE-SEC-001 — Critical — OPEN — confirmed again
+- **Evidence:** `Backend/socket.js`: `io.on("connection")` accepts connections without a handshake authentication middleware. The `join` event trusts caller-supplied `userId`/`userType` and writes `socketId`; `update-location-captain` trusts caller-supplied `userId`; `join-room` joins any supplied room; `message` accepts caller-supplied `rideId`, `msg`, `userType`, and `time`, broadcasts to the room and persists a message without visible authenticated participant checks.
+- **Impact:** identity spoofing, arbitrary ride-room subscription, ride chat disclosure/injection and captain-location tampering.
+- **Remediation/test:** authenticate handshake, derive identity from verified claims, authorize each event against server-side ride membership and state, restrict room joins, validate and bound payloads, rate-limit and disconnect expired/revoked sessions. Negative integration tests must cover spoofed identities, non-participant room joins, unauthorized message/location events and token revocation.
+- **Residual risk:** Critical until implemented and tested.
+
+#### JRIDE-SEC-002 — Critical — OPEN — now confirmed on corrected paths
+- **Evidence:** `Backend/routes/ride.routes.js`: `GET /chat-details/:id` maps directly to `rideController.chatDetails` without auth middleware; `GET /cancel` maps to `rideController.cancelRide` without auth middleware. `Backend/controllers/ride.controller.js`: `chatDetails` returns populated rider/captain contact and socket details plus messages for the supplied ride ID; `cancelRide` updates the supplied ride ID to `cancelled` without checking caller identity, role, ride ownership or ride state.
+- **Impact:** unauthenticated ride chat/contact disclosure and unauthorized ride cancellation by known/guessed MongoDB ID. This directly contradicts README's claim that only assigned rider/captain can view ride conversations.
+- **Mapping:** CWE-306, CWE-862, CWE-639; OWASP ASVS 5.0 V4/V13; OWASP API1 Broken Object Level Authorization.
+- **Remediation/test:** require authenticated route middleware and controller/service object-level authorization; only the assigned rider/captain may read permitted chat fields; cancellation must be a state-changing method with explicit role/state policy and audit event. Tests: anonymous -> 401; authenticated nonparticipant -> 403/404 without data; participant allowed only under policy; repeat/invalid state transition rejected; no phone/socket IDs returned to unauthorized callers.
+- **Residual risk:** Critical until endpoint tests pass.
+
+#### JRIDE-SEC-003 — High — OPEN — confirmed again
+- **Evidence:** `Backend/server.js` uses `app.use(cors())`; `Backend/socket.js` sets Socket.IO CORS `origin: "*"`.
+- **Impact:** cross-origin policy is unrestricted. This is not authentication by itself, but increases browser-origin exposure in combination with unauthenticated socket events and any credentialed HTTP flows.
+- **Remediation/test:** explicit production origin allowlist for HTTP and Socket.IO; test preflight, allowed/denied origins and credential behavior. Never use wildcard origin with credentialed access.
+- **Residual risk:** High while wildcard policy and unauthenticated socket operations coexist.
+
+#### JRIDE-SEC-004 — Medium — OPEN — now confirmed on corrected path
+- **Evidence:** `Backend/middlewares/auth.middleware.js`: both `authUser` and `authCaptain` serialize caught JWT verification `error` objects into JSON response fields for non-expiry failures. `Backend/controllers/user.controller.js` and `captain.controller.js` also return caught JWT errors in reset-password responses.
+- **Impact:** internal verification diagnostics may leak and create inconsistent error responses.
+- **Mapping:** CWE-209; OWASP ASVS V7.
+- **Remediation/test:** return stable generic error messages and correlation IDs; keep sanitized diagnostics server-side. Test malformed, expired, invalid-signature and wrong-purpose tokens for uniform responses without stack/internal details or token data.
+- **Residual risk:** Medium until response tests and log redaction are verified.
+
+#### JRIDE-SEC-005 — Low — OPEN pending intent review
+- **Evidence:** `Backend/server.js` registers `GET /reload` without authentication. The inspected handler only returns a static `Server Reloaded` JSON response; no reload operation is performed in that handler.
+- **Impact:** misleading operational endpoint and unnecessary public surface; no destructive reload capability was established from this handler.
+- **Remediation/test:** remove the unused route or document and protect it if a real administrative action is later introduced. Verify it cannot restart or mutate service state.
+- **Residual risk:** Low based on current handler body; deployment middleware/rate policy not assessed.
+
+### Additional source observations
+
+- `Backend/package.json` test script intentionally exits with “no test specified”; no executable automated test suite is configured by this manifest.
+- `Backend/server.js` configures `express.json()` and `express.urlencoded()` without explicit size limits in the inspected bootstrap; define bounded payload limits and test oversized requests as part of API hardening.
+- `Backend/.env.example` contains placeholders only; it is not evidence of a live secret leak.
+- HTTP routes show inconsistent protection: user/captain profile/update routes use middleware, while the two ride routes above do not.
+- User/captain password reset and verification flows require further review for token purpose, one-time use, rate limits and account binding. No additional vulnerability is asserted from this partial review.
+- Frontend Socket.IO client behavior and production cookie/CORS configuration were not inspected.
+
+### Corrective task ordering and release gates
+
+1. **P0 / JRIDE-SEC-001:** Socket.IO authentication and ride-scoped event authorization. Block production real-time location/chat until negative tests pass.
+2. **P0 / JRIDE-SEC-002:** Authenticate and authorize chat retrieval and cancellation. Block production ride APIs until anonymous and cross-ride tests pass.
+3. **P1 / JRIDE-SEC-003:** Explicit HTTP/socket origin allowlists; test hostile origins.
+4. **P1 / JRIDE-SEC-004:** Generic authentication/reset error responses and sanitized server logs.
+5. **P2 / JRIDE-SEC-005:** Remove or formally specify the no-op `/reload` endpoint.
+6. Add request-body limits, rate limiting, automated tests, dependency/SCA and secret scanning, license review, SBOM and build provenance. Backend `npm test` currently fails by design because it is a placeholder; no tests/build/security scans were run during this audit.
+
+### Verification boundary
+
+No code, credentials, database, deployment configuration or production service was changed. No build, test, SCA, secret scan, penetration test or runtime validation was executed. Findings remain OPEN or NOT ASSESSED as recorded; none is VERIFIED.
+
+### Review log
+
+| Date | Result |
+|---|---|
+| 2026-12-15 22:24 IST | Re-fetched corrected Backend paths. Confirmed unauthenticated chat/cancel routes and controller behavior; restored JRIDE-SEC-002 to OPEN and JRIDE-SEC-004 to OPEN based on actual middleware/controller source. Reconfirmed socket identity/event flaws and wildcard CORS. |

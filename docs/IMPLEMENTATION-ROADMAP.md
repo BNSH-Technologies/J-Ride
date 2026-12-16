@@ -264,3 +264,36 @@ No code, credentials, database, deployment configuration or production service w
 | Date | Result |
 |---|---|
 | 2026-12-15 22:24 IST | Re-fetched corrected Backend paths. Confirmed unauthenticated chat/cancel routes and controller behavior; restored JRIDE-SEC-002 to OPEN and JRIDE-SEC-004 to OPEN based on actual middleware/controller source. Reconfirmed socket identity/event flaws and wildcard CORS. |
+
+
+## Fresh evidence revalidation — 2026-12-16
+
+**Repository inventory:** 55 accessible repositories returned by the connected-account listing; 43 public, 12 private, none marked archived, and none with reported size zero. Code-search indexing unavailable across the inventory. This is inventory coverage only; 54 repositories were not source-reviewed in this cycle.
+
+**J-Ride files freshly fetched:** `README.md`, `Backend/socket.js`, `Backend/routes/ride.routes.js`, `Backend/middlewares/auth.middleware.js`, `Backend/server.js`, `Backend/package.json`, `Backend/.env.example`, and this canonical roadmap. The frontend source, remaining controllers/routes/models, workflow files, full lockfile audit, deployment runtime and live services were not inspected in this cycle.
+
+### Finding status revalidation
+
+All five existing findings remain unresolved; no remediation commit or test evidence was found in the files fetched during this review.
+
+| ID | Severity | Status | Current evidence |
+|---|---|---|---|
+| JRIDE-SEC-001 | Critical | OPEN | `Backend/socket.js`: no connection authentication; client-supplied identity/role, arbitrary room joins, caller-selected location target and message ride/sender fields remain accepted. |
+| JRIDE-SEC-002 | Critical | OPEN | `Backend/routes/ride.routes.js`: `GET /chat-details/:id` and `GET /cancel` remain registered without authentication middleware. Prior controller review found chat details include populated ride/user/captain information and cancellation updates a supplied ride ID without visible caller authorization. Controller was not re-fetched in this cycle; that impact detail remains supported by the prior recorded review, not a new controller inspection. |
+| JRIDE-SEC-003 | High | OPEN | `Backend/server.js` still uses default `cors()`; `Backend/socket.js` still configures `origin: "*"`. |
+| JRIDE-SEC-004 | Medium | OPEN | `Backend/middlewares/auth.middleware.js` still serializes caught JWT verification error objects in responses for non-expiry failures in both user and captain middleware. |
+| JRIDE-SEC-005 | Low | OPEN | `Backend/server.js` still registers unauthenticated `GET /reload`; the handler body only returns static JSON and no restart operation was established. |
+
+### Acceptance gates retained
+
+- JRIDE-SEC-001: handshake authentication, server-derived identity, ride-membership authorization on every socket event, bounded payloads/rate limits, and negative integration tests.
+- JRIDE-SEC-002: authentication plus object-level authorization; anonymous requests return 401; nonparticipants receive 403/404 without data; cancellation uses a state-changing method and validated ride-state policy.
+- JRIDE-SEC-003: explicit environment-specific origin allowlists for Express and Socket.IO, with positive/negative browser-origin tests.
+- JRIDE-SEC-004: generic client errors and sanitized server diagnostics; tests for malformed, expired and invalid-signature tokens.
+- JRIDE-SEC-005: remove unused route or document and protect any future operational action; verify no state mutation.
+
+### Verification limits
+
+No application code was changed, no tests/builds/scans were run, no runtime or production service was accessed, and no finding is marked VERIFIED. The backend manifest's test script remains a placeholder that exits with “no test specified”. SCA, secret scanning, license review, SBOM, workflow permissions, branch protection and dependency advisories remain NOT ASSESSED.
+
+Standards baseline: NIST SP 800-218 v1.1 final; SP 800-218 Rev. 1 / SSDF 1.2 remains an initial public draft (17 December 2025). OWASP ASVS 5.0.0 is the stable release; Level 2 remains the provisional web/API target for this ride, identity, location and chat service. These references are engineering baselines, not certification claims.

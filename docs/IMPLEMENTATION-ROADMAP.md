@@ -297,3 +297,20 @@ All five existing findings remain unresolved; no remediation commit or test evid
 No application code was changed, no tests/builds/scans were run, no runtime or production service was accessed, and no finding is marked VERIFIED. The backend manifest's test script remains a placeholder that exits with “no test specified”. SCA, secret scanning, license review, SBOM, workflow permissions, branch protection and dependency advisories remain NOT ASSESSED.
 
 Standards baseline: NIST SP 800-218 v1.1 final; SP 800-218 Rev. 1 / SSDF 1.2 remains an initial public draft (17 December 2025). OWASP ASVS 5.0.0 is the stable release; Level 2 remains the provisional web/API target for this ride, identity, location and chat service. These references are engineering baselines, not certification claims.
+
+## Risk register and lifecycle exit criteria — 2026-12-17
+
+### Risk register
+| ID | Severity | Confidence | Evidence | Status | Required closure evidence |
+|---|---|---|---|---|---|
+| JRIDE-SEC-001 | Critical | High | `Backend/socket.js`: unauthenticated socket connection and client-controlled identity/room/event fields in prior source review | OPEN | Authenticated handshake, server-derived identity, ride-scoped authorization and negative socket tests |
+| JRIDE-SEC-002 | Critical | High | `Backend/routes/ride.routes.js`: chat-details and cancellation routes registered without visible authentication middleware in prior source review | OPEN | Anonymous and nonparticipant tests; state-transition authorization |
+| JRIDE-SEC-003 | High | High | `Backend/server.js` default Express CORS and `Backend/socket.js` wildcard origin in prior source review | OPEN | Explicit environment origin allowlist and hostile-origin tests |
+| JRIDE-SEC-004 | Medium | High | `Backend/middlewares/auth.middleware.js` returns caught JWT error objects in prior source review | OPEN | Uniform generic responses and token/error redaction tests |
+| JRIDE-SEC-005 | Low | High | `Backend/server.js` unauthenticated no-op `/reload` endpoint in prior source review | OPEN | Remove or document/protect and test endpoint behavior |
+
+### Lifecycle and measurable release gates
+Production use of identity, rides, location and chat remains blocked until critical authorization findings pass negative integration tests. Required gates: backend unit/integration tests (current package test script was previously a placeholder), static analysis, SCA, secret scan, license review, SBOM, least-privilege CI, explicit HTTP/socket origins, privacy/retention policy for location/chat, deployment/rollback runbook and operational monitoring. Provisional OWASP ASVS Level 2 target applies to web/API controls; location and socket controls also require protocol-specific threat tests.
+
+### Ownership and residual risk
+Owners and due dates are unassigned unless recorded in the work register. Previous source review evidence is referenced above; this addendum is documentation-only and does not claim a new code re-test, build or test run on 2026-12-17.
